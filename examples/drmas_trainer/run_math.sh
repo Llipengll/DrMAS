@@ -53,6 +53,17 @@ model_name_tag=$(jq -r '.[]' <<< "$model_ids"  | awk -F/ '{print $NF}' | tr '[:u
 
 ascend_math_rollout=False
 actor_compile=True
+cuda_math_rollout=False
+cuda_compile_overrides=()
+if [[ ${TRAINER_DEVICE:-npu} == cuda && ${DRMAS_CUDA_VLLM023:-0} == 1 ]]; then
+    cuda_math_rollout=True
+    # Deterministic Inductor rejects timing-based combo kernel selection.
+    cuda_compile_overrides=(
+        ++actor_rollout_ref.rollout.engine_kwargs.vllm.compilation_config.inductor_compile_config.combo_kernels=false
+        ++actor_rollout_ref.rollout.engine_kwargs.vllm.compilation_config.inductor_compile_config.benchmark_combo_kernel=false
+    )
+    actor_compile=False
+fi
 if [[ "${ROLLOUT_BACKEND:-vllm}" == vllm && "${TRAINER_DEVICE:-npu}" == npu ]]; then
     ascend_math_rollout=True
     actor_compile=False
@@ -121,6 +132,8 @@ python3 -m verl.trainer.main_ppo \
     actor_rollout_ref.actor.fsdp_config.optimizer_offload=True \
     actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=4 \
     actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
+    "${cuda_compile_overrides[@]}" \
+    +actor_rollout_ref.rollout.cuda_math_rollout=$cuda_math_rollout \
     +actor_rollout_ref.rollout.ascend_math_rollout=$ascend_math_rollout \
     actor_rollout_ref.rollout.name="${ROLLOUT_BACKEND:-vllm}" \
     actor_rollout_ref.rollout.gpu_memory_utilization=0.5 \

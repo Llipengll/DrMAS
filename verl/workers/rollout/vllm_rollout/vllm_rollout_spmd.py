@@ -153,12 +153,12 @@ class vLLMRollout(BaseRollout):
         # - Otherwise it's the desired value we want to explicitly set.
         engine_kwargs = {key: val for key, val in engine_kwargs.items() if val is not None}
         llm_factory = LLM
-        if config.get("ascend_math_rollout", False):
+        if config.get("ascend_math_rollout", False) or config.get("cuda_math_rollout", False):
             from functools import partial
             from verl.utils.device import get_torch_device
             from verl.workers.ascend_vllm import build_engine
 
-            llm_factory = partial(build_engine, LLM, get_torch_device().current_device())
+            llm_factory = partial(build_engine, LLM, get_torch_device().current_device(), device_type="cuda" if config.get("cuda_math_rollout", False) else "npu")
         self.inference_engine = llm_factory(
             model=model_path,
             enable_sleep_mode=True,

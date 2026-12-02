@@ -13,12 +13,13 @@ from torch.distributed.tensor import DTensor
 
 
 @contextmanager
-def engine_environment(device_index):
+def engine_environment(device_index, device_type):
     # The spawned engine sees only its parent's assigned physical NPU.
-    visible = os.environ.get("ASCEND_RT_VISIBLE_DEVICES")
+    device_variable = "CUDA_VISIBLE_DEVICES" if device_type == "cuda" else "ASCEND_RT_VISIBLE_DEVICES"
+    visible = os.environ.get(device_variable)
     physical = visible.split(",")[device_index].strip() if visible else str(device_index)
     updates = {
-        "ASCEND_RT_VISIBLE_DEVICES": physical,
+        device_variable: physical,
         "VLLM_ENABLE_V1_MULTIPROCESSING": "1",
         "VLLM_WORKER_MULTIPROC_METHOD": "spawn",
         "RANK": "0", "LOCAL_RANK": "0", "WORLD_SIZE": "1", "LOCAL_WORLD_SIZE": "1",
@@ -35,7 +36,7 @@ def engine_environment(device_index):
                 os.environ[key] = value
 
 
-def build_engine(llm_class, device_index, **kwargs):
+def build_engine(llm_class, device_index, device_type="npu", **kwargs):
     if Version(version("vllm")).release != (0, 23, 0):
         raise ValueError("The Ascend math rollout requires vLLM 0.23.0")
     if kwargs["tensor_parallel_size"] != 1 or kwargs.get("enable_lora"):
@@ -44,10 +45,12 @@ def build_engine(llm_class, device_index, **kwargs):
     if kwargs.get("limit_mm_per_prompt") is None:
         kwargs.pop("limit_mm_per_prompt", None)
     # Ascend rejects weight wake-up in FRACTAL_NZ mode during RL updates.
-    kwargs["additional_config"] = {**(kwargs.get("additional_config") or {}), "weight_nz_mode": 0}
+    if device_type == "npu":
+        kwargs["additional_config"] = {**(kwargs.get("additional_config") or {}), "weight_nz_mode": 0}
     kwargs.update(distributed_executor_backend="uni", mm_processor_cache_gb=0,
+                  worker_cls="verl.workers.drmas_vllm_worker.MathWorker",
                   worker_extension_cls="verl.workers.ascend_vllm.MathWeightLoader")
-    with engine_environment(device_index):
+    with engine_environment(device_index, device_type):
         return llm_class(**kwargs)
 
 

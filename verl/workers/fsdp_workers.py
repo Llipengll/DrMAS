@@ -444,7 +444,7 @@ class ActorRolloutRefWorker(Worker):
             rollout_sharding_manager = FSDPVLLMShardingManager(
                 module=self.actor_module_fsdp,
                 inference_engine=rollout.inference_engine,
-                ascend_math_rollout=self.config.rollout.get("ascend_math_rollout", False),
+                ascend_math_rollout=self.config.rollout.get("ascend_math_rollout", False) or self.config.rollout.get("cuda_math_rollout", False),
                 model_config=self.actor_model_config,
                 full_params=full_params,
                 device_mesh=rollout_device_mesh,
@@ -503,6 +503,11 @@ class ActorRolloutRefWorker(Worker):
 
     @register(dispatch_mode=Dispatch.ONE_TO_ALL)
     def init_model(self):
+        if self.config.rollout.get("ascend_math_rollout", False) or self.config.rollout.get("cuda_math_rollout", False):
+            from verl.workers.drmas_seed import seed_worker
+
+            seed_worker("fsdp")
+
         from verl.workers.actor import DataParallelPPOActor
 
         # This is used to import external_lib into the huggingface systems
